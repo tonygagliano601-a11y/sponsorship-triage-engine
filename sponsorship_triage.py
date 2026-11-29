@@ -4,108 +4,142 @@ import re
 import sys
 import urllib.parse
 
-# VaultMedia Corporate Executive Branding - Console Palette
+# Console Color Palette
 BLUE = "\033[94m"
 GREEN = "\033[92m"
 YELLOW = "\033[93m"
 RED = "\033[91m"
 RESET = "\033[0m"
 
-# Standardized Trusted Enterprise Domain Whitelist
-TRUSTED_DOMAINS = ["google.com", "microsoft.com", "adobe.com", "linkedin.com", "apple.com", "spotify.com"]
+# Example Allowlisted Enterprise Domains (customize per environment)
+ALLOWLISTED_DOMAINS = {
+    "google.com",
+    "microsoft.com",
+    "adobe.com",
+    "linkedin.com",
+    "apple.com",
+}
 
-def print_executive_banner():
-    """Renders the VaultMedia enterprise gatekeeper terminal banner."""
-    print(f"{BLUE}============================================================{RESET}")
-    print(f"{BLUE}        VAULTMEDIA SECURITY | SPONSORSHIP TRIAGE ENGINE    {RESET}")
-    print(f"{BLUE}   Infrastructure Gatekeeper Block - Operational Control     {RESET}")
-    print(f"{BLUE}============================================================{RESET}")
+HIGH_RISK_TLDS = (".zip", ".mov", ".top", ".xyz", ".click", ".download")
 
-def parse_executive_arguments():
-    """Handles command-line arguments for scanning options."""
+SUSPICIOUS_PHRASES = [
+    "wire transfer",
+    "wire instructions",
+    "update banking",
+    "routing number",
+    "ach",
+    "click below",
+    "immediate action required",
+    "login link",
+    "password reset",
+    "verify account",
+    "invoice attached",
+    "contract attached",
+]
+
+
+def print_banner():
+    """Renders the gatekeeper terminal banner."""
+    print(f"{BLUE}{'=' * 60}{RESET}")
+    print(f"{BLUE}      VAULTMEDIA SECURITY | INBOUND MESSAGE TRIAGE ENGINE   {RESET}")
+    print(f"{BLUE}    URL, Domain & Phishing Indicator Triage Utility      {RESET}")
+    print(f"{BLUE}{'=' * 60}{RESET}")
+
+
+def parse_arguments():
+    """Handles command-line arguments for scanning input."""
     parser = argparse.ArgumentParser(
-        description="Automated structural interrogation of inbound business correspondence."
+        description="Automated triage of inbound message text or email dumps for URLs and lure phrases."
     )
-    parser.add_argument("-f", "--file", help="Path to the raw inbound email file text dump")
-    parser.add_argument("-t", "--text", help="Raw string copy-pasted from suspicious proposal")
+    parser.add_argument("-f", "--file", help="Path to a text or email dump file to scan")
+    parser.add_argument("-t", "--text", help="Raw message text string to scan")
     return parser.parse_args()
 
-def analyze_structural_routing(raw_content):
-    """Interrogates text blobs looking for identity spoofing and untrusted domains."""
-    print(f"\n[*] Commencing Phase 1: Structural Extraction Pipeline...")
-    
-    # Isolate all standard web URL structures from the payload text
-    url_pattern = r'https?://(?:[-\w.]|(?:%[\da-fA-F]))+'
+
+def extract_base_domain(netloc):
+    """Extracts host without port and returns a simplified root/domain label."""
+    host = netloc.lower().strip().split(":", 1)[0]
+    if not host:
+        return ""
+    parts = host.split(".")
+    if len(parts) >= 2:
+        return ".".join(parts[-2:])
+    return host
+
+
+def analyze_content(raw_content):
+    """Evaluates URLs, TLDs, and high-risk phrases in raw message content."""
+    print("\n[*] Phase 1: Extracting URLs from message content...")
+    url_pattern = r"https?://[^\s<>\"')\]}]+"
     found_urls = re.findall(url_pattern, raw_content)
-    unique_urls = list(set(found_urls))  # Eliminate redundancy arrays
-    
-    print(f"[+] Extracted {len(unique_urls)} unique domain pathways for interrogation.")
-    
-    flagged_indicators = 0
-    
-    print(f"\n[*] Commencing Phase 2: Domain Integrity Evaluation...")
+    unique_urls = list(dict.fromkeys(found_urls))
+
+    print(f"[+] Found {len(unique_urls)} unique URL(s) to inspect.")
+
+    flagged_score = 0
+
+    print("\n[*] Phase 2: Evaluating domains and high-risk TLDs...")
     print("-" * 60)
-    
+
     for url in unique_urls:
-        parsed_url = urllib.parse.urlparse(url)
-        domain = parsed_url.netloc.lower()
-        
-        # Clean subdomains for flat matching boundaries
-        clean_domain = ".".join(domain.split(".")[-2:])
-        
-        if clean_domain in TRUSTED_DOMAINS:
-            print(f" {GREEN}[✓] TRUSTED PARTNER:{RESET} {domain} sits inside authorized enterprise parameters.")
+        parsed = urllib.parse.urlparse(url)
+        host = parsed.netloc.lower().split(":", 1)[0]
+        base_domain = extract_base_domain(parsed.netloc)
+
+        if not host:
+            print(f" {YELLOW}[!] MALFORMED URL:{RESET} '{url}' could not be parsed cleanly.")
+            flagged_score += 1
+            continue
+
+        if base_domain in ALLOWLISTED_DOMAINS:
+            print(f" {GREEN}[✓] ALLOWLISTED:{RESET} {host} matches allowlisted domain '{base_domain}'.")
         else:
-            print(f" {RED}[!] RISK DETECTED:{RESET} {domain} is an unverified external third-party infrastructure.")
-            flagged_indicators += 1
-            
-            # Look for high-risk top-level domain extensions common in malware campaigns
-            if domain.endswith(('.zip', '.mov', '.top', '.xyz', '.click', '.download')):
-                print(f"     {RED}[CRITICAL]: Utilizes high-risk TLD suspension extension ({domain}){RESET}")
-                flagged_indicators += 2
+            print(f" {RED}[!] UNVERIFIED DOMAIN:{RESET} {host} is not on the allowlist.")
+            flagged_score += 1
 
-    # Phase 3: Look for high-pressure call-to-action indicators (Social Engineering signatures)
-    print("-" * 60 + f"\n[*] Commencing Phase 3: Linguistic Threat Signature Scan...")
-    malicious_lexicon = [
-        "wire transfer", "click below", "update banking", 
-        "immediate action required", "login link", "contract attached",
-        "review NDA", "unreleased track", "download stems"
-    ]
-    
-    for word in malicious_lexicon:
-        if re.search(r'\b' + re.escape(word) + r'\b', raw_content.lower()):
-            print(f" {YELLOW}[!] THREAT KEYWORD IDENTIFIED:{RESET} Exposed signature matching phrase -> '{word}'")
-            flagged_indicators += 1
+            if host.endswith(HIGH_RISK_TLDS):
+                matched_tld = next(tld for tld in HIGH_RISK_TLDS if host.endswith(tld))
+                print(f" {RED}    [!] HIGH-RISK TLD:{RESET} Host uses '{matched_tld}' extension.")
+                flagged_score += 2
 
-    # Final Risk Ledger Classification Summary
+    print("-" * 60 + "\n[*] Phase 3: Scanning for social-engineering and payment-change phrases...")
+    lowered = raw_content.lower()
+
+    for phrase in SUSPICIOUS_PHRASES:
+        pattern = r"\b" + re.escape(phrase) + r"\b"
+        if re.search(pattern, lowered):
+            print(f" {YELLOW}[!] PHRASE MATCH:{RESET} Detected '{phrase}'")
+            flagged_score += 1
+
     print("=" * 60)
-    print(f"[*] Gateway Assessment Completed.")
-    if flagged_indicators >= 3:
-        print(f"STATUS: {RED}REJECT / BLOCK ACCESS{RESET} (Score: {flagged_indicators} Threat Metrics Tripped)")
+    print("[*] Triage Assessment Complete.")
+    if flagged_score >= 3:
+        print(f"STATUS: {RED}HIGH RISK - HOLD & ESCALATE{RESET} (Risk Score: {flagged_score})")
         return False
-    elif flagged_indicators > 0:
-        print(f"STATUS: {YELLOW}HOLD / ISOLATE PATHWAY{RESET} (Score: {flagged_indicators} Mild Anomalies)")
+    elif flagged_score > 0:
+        print(f"STATUS: {YELLOW}MODERATE RISK - MANUAL VERIFICATION REQUIRED{RESET} (Risk Score: {flagged_score})")
         return False
     else:
-        print(f"STATUS: {GREEN}CLEAR / PASS TO LEGAL{RESET} (Score: 0 Structural Flags)")
+        print(f"STATUS: {GREEN}NO INDICATORS MATCHED - STANDARD REVIEW{RESET} (Risk Score: 0)")
         return True
 
+
 if __name__ == "__main__":
-    print_executive_banner()
-    args = parse_executive_arguments()
-    
+    print_banner()
+    args = parse_arguments()
+
     content_to_analyze = ""
     if args.file:
         try:
-            with open(args.file, 'r', encoding='utf-8') as f:
+            with open(args.file, "r", encoding="utf-8") as f:
                 content_to_analyze = f.read()
-        except Exception as e:
-            print(f"{RED}[-] Operational Fault reading source file:{RESET} {e}")
+        except (OSError, UnicodeDecodeError) as exc:
+            print(f"{RED}[-] Error reading file:{RESET} {exc}")
             sys.exit(1)
     elif args.text:
         content_to_analyze = args.text
     else:
-        print(f"{YELLOW}[!] Missing execution payload parameters. Input string text block via -t flag.{RESET}")
+        print(f"{YELLOW}[!] Provide input via -t \"text\" or -f /path/to/file.txt{RESET}")
         sys.exit(1)
-        
-    analyze_structural_routing(content_to_analyze)
+
+    analyze_content(content_to_analyze)
